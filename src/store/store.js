@@ -1,0 +1,16 @@
+import { configureStore } from '@reduxjs/toolkit';
+import financeReducer from './slices/financeSlice';
+import uiReducer from './slices/uiSlice';
+
+export const store = configureStore({
+  reducer: {
+    finance: financeReducer,
+    ui: uiReducer,
+  },
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware({
+      serializableCheck: false,
+    }),
+});
+
+export default store;
