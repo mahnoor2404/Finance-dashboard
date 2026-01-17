@@ -1,4 +1,3 @@
-// src/components/hooks/useAuth.jsx
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { 
   createUserWithEmailAndPassword, 
@@ -7,42 +6,61 @@ import {
   onAuthStateChanged,
   updateProfile,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  setPersistence,
+  browserSessionPersistence
 } from "firebase/auth";
 import { auth } from "../../lib/firebase";
+import { toast } from "react-toastify";
 
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true); // Renamed to authLoading for clarity
+  const [actionLoading, setActionLoading] = useState(false); // Separate loading for actions
 
-  // Listen for auth state changes
+  // Initialize auth with session persistence
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      if (currentUser) {
-        // User is signed in
-        setUser({
-          uid: currentUser.uid,
-          email: currentUser.email,
-          displayName: currentUser.displayName,
-          photoURL: currentUser.photoURL,
-        });
-      } else {
-        // User is signed out
-        setUser(null);
+    // Set session persistence - user logs out when browser closes
+    const initializeAuth = async () => {
+      try {
+        await setPersistence(auth, browserSessionPersistence);
+        console.log("Firebase auth persistence set to session");
+      } catch (error) {
+        console.error("Error setting auth persistence:", error);
       }
-      setLoading(false);
-    });
 
-    // Cleanup subscription
-    return () => unsubscribe();
-  }, []);
+      // Listen for auth state changes
+      const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+        if (currentUser) {
+          // User is signed in
+          setUser({
+            uid: currentUser.uid,
+            email: currentUser.email,
+            displayName: currentUser.displayName,
+            photoURL: currentUser.photoURL,
+          });
+          
+          // REMOVED: Welcome toast - Dashboard will handle it
+        } else {
+          // User is signed out
+          setUser(null);
+        }
+        setAuthLoading(false);
+      });
+
+      // Cleanup subscription
+      return () => unsubscribe();
+    };
+
+    initializeAuth();
+  }, [authLoading]);
 
   // Sign up with email and password
   const signUp = useCallback(async (email, password, firstName, lastName) => {
     try {
-      setLoading(true);
+      setActionLoading(true);
       
       // Create user with email and password
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
@@ -58,6 +76,12 @@ export const AuthProvider = ({ children }) => {
         email: userCredential.user.email,
         displayName: `${firstName} ${lastName}`,
         photoURL: userCredential.user.photoURL,
+      });
+
+      // Show success notification
+      toast.success(`🎉 Welcome ${firstName}! Account created successfully!`, {
+        position: "top-left",
+        autoClose: 3000,
       });
 
       return userCredential.user;
@@ -84,17 +108,26 @@ export const AuthProvider = ({ children }) => {
           errorMessage = error.message;
       }
       
+      // Show error notification
+      toast.error(`❌ ${errorMessage}`, {
+        position: "top-left",
+        autoClose: 4000,
+      });
+      
       throw new Error(errorMessage);
     } finally {
-      setLoading(false);
+      setActionLoading(false);
     }
   }, []);
 
   // Sign in with email and password
   const signIn = useCallback(async (email, password) => {
     try {
-      setLoading(true);
+      setActionLoading(true);
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      
+      // REMOVED: Welcome toast - Dashboard will handle it
+      
       return userCredential.user;
     } catch (error) {
       console.error("Sign in error:", error);
@@ -122,18 +155,27 @@ export const AuthProvider = ({ children }) => {
           errorMessage = error.message;
       }
       
+      // Show error notification
+      toast.error(`❌ ${errorMessage}`, {
+        position: "top-left",
+        autoClose: 4000,
+      });
+      
       throw new Error(errorMessage);
     } finally {
-      setLoading(false);
+      setActionLoading(false);
     }
   }, []);
 
   // Sign in with Google
   const signInWithGoogle = useCallback(async () => {
     try {
-      setLoading(true);
+      setActionLoading(true);
       const provider = new GoogleAuthProvider();
       const userCredential = await signInWithPopup(auth, provider);
+      
+      // REMOVED: Welcome toast - Dashboard will handle it
+      
       return userCredential.user;
     } catch (error) {
       console.error("Google sign in error:", error);
@@ -142,7 +184,8 @@ export const AuthProvider = ({ children }) => {
       
       switch (error.code) {
         case 'auth/popup-closed-by-user':
-          errorMessage = "Sign in cancelled.";
+          // Don't show error for cancelled popup
+          errorMessage = null;
           break;
         case 'auth/popup-blocked':
           errorMessage = "Pop-up blocked. Please allow pop-ups and try again.";
@@ -151,39 +194,68 @@ export const AuthProvider = ({ children }) => {
           errorMessage = "An account already exists with this email using a different sign-in method.";
           break;
         case 'auth/cancelled-popup-request':
-          errorMessage = "Sign in cancelled.";
+          errorMessage = null; // Don't show for cancelled
           break;
         default:
           errorMessage = error.message;
       }
       
-      throw new Error(errorMessage);
+      if (errorMessage) {
+        toast.error(`❌ ${errorMessage}`, {
+          position: "top-left",
+          autoClose: 4000,
+        });
+      }
+      
+      throw new Error(errorMessage || "Sign in cancelled");
     } finally {
-      setLoading(false);
+      setActionLoading(false);
     }
   }, []);
 
   // Logout
   const logout = useCallback(async () => {
     try {
+      const userName = user?.displayName || 'User';
+      setActionLoading(true);
       await signOut(auth);
+      
+      // Clear any session-related data
+      sessionStorage.clear();
+      
+      // Show logout notification
+      toast.info(`👋 Goodbye, ${userName}! You have been logged out.`, {
+        position: "top-left",
+        autoClose: 3000,
+      });
     } catch (error) {
       console.error("Logout error:", error);
+      toast.error("❌ Failed to log out. Please try again.", {
+        position: "top-left",
+        autoClose: 3000,
+      });
       throw new Error("Failed to log out. Please try again.");
+    } finally {
+      setActionLoading(false);
     }
-  }, []);
+  }, [user]);
+
+  // Combined loading state
+  const isLoading = authLoading || actionLoading;
 
   const value = useMemo(() => ({
     user,
-    loading,
+    isLoading, // Changed from loading to isLoading
+    authLoading,
+    actionLoading,
     signUp,
     signIn,
     signInWithGoogle,
     logout
-  }), [user, loading, signUp, signIn, signInWithGoogle, logout]);
+  }), [user, isLoading, authLoading, actionLoading, signUp, signIn, signInWithGoogle, logout]);
 
   // Show loading state while checking authentication
-  if (loading) {
+  if (authLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900 to-gray-900 flex items-center justify-center">
         <div className="text-center">
