@@ -1,25 +1,32 @@
-// src/components/dashboard/TransactionForm.jsx
 import React, { useState, useEffect } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { addTransaction, updateTransaction } from '../../store/slices/financeSlice';
 import { setShowTransactionForm, setEditingTransaction } from '../../store/slices/uiSlice';
 import { X } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { useAuth } from '../hooks/useAuth'; // Import useAuth hook
+import { useAuth } from '../hooks/useAuth';
 
-const TransactionForm = ({ transaction, categories, isDark = true }) => {
+const TransactionForm = ({ transaction, categories, isDark = true, userId }) => {
   const dispatch = useDispatch();
-  const { user } = useAuth(); // Get current user
+  const { user } = useAuth();
+  const allBudgets = useSelector((state) => state.finance.budgets);
   
-  // Income categories (predefined)
-  const incomeCategories = ['Salary', 'Freelancer', 'Investment', 'Gift', 'Other Income'];
+  // Get budgets for current user
+  const userBudgets = React.useMemo(() => {
+    return allBudgets.filter(b => b.userId === userId);
+  }, [allBudgets, userId]);
+  
+  // Get categories that have budgets set
+  const budgetCategories = React.useMemo(() => {
+    return userBudgets.filter(b => b.limit > 0).map(b => b.category);
+  }, [userBudgets]);
   
   const defaultFormData = {
     description: '',
     amount: '',
-    category: '',
     date: new Date().toISOString().split('T')[0],
     type: 'expense',
+    category: categories?.[0] || '', // Always show first category
   };
   
   const [formData, setFormData] = useState(defaultFormData);
@@ -30,27 +37,22 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
       setFormData({
         description: transaction.description || '',
         amount: transaction.amount?.toString() || '',
-        category: transaction.category || '',
         date: transaction.date || new Date().toISOString().split('T')[0],
         type: transaction.type || 'expense',
+        category: transaction.category || categories?.[0] || '',
       });
     } else if (transaction?.type) {
       // New transaction with specific type
-      const initialCategory = transaction.type === 'income' 
-        ? incomeCategories[0] 
-        : (categories && categories.length > 0 ? categories[0] : '');
-      
       setFormData({
         ...defaultFormData,
         type: transaction.type,
-        category: initialCategory,
+        category: transaction.category || categories?.[0] || '',
       });
     } else {
       // New transaction (default to expense)
-      const initialCategory = categories && categories.length > 0 ? categories[0] : '';
       setFormData({
         ...defaultFormData,
-        category: initialCategory,
+        category: categories?.[0] || '',
       });
     }
   }, [transaction, categories]);
@@ -58,10 +60,9 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
   const handleSubmit = (e) => {
     e.preventDefault();
     
-    // Get current user ID
-    const userId = user?.uid || user?.id;
+    const currentUserId = user?.uid || user?.id || userId;
     
-    if (!userId) {
+    if (!currentUserId) {
       toast.error('User not authenticated. Please login again.', {
         position: "top-right",
         autoClose: 3000,
@@ -86,35 +87,51 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
       return;
     }
 
-    if (!formData.category) {
-      toast.error('Please select a category', {
-        position: "top-right",
-        autoClose: 3000,
-      });
-      return;
+    // For expense transactions, validate category
+    if (formData.type === 'expense') {
+      if (!formData.category) {
+        toast.error('Please select a category for the expense', {
+          position: "top-right",
+          autoClose: 3000,
+        });
+        return;
+      }
+      
+      // Check if selected category has a budget
+      const hasBudgetForCategory = userBudgets.some(
+        budget => budget.category === formData.category && budget.limit > 0
+      );
+      
+      if (!hasBudgetForCategory) {
+        toast.error(`❌ No budget set for "${formData.category}". Please set a budget first!`, {
+          position: "top-right",
+          autoClose: 4000,
+        });
+        return;
+      }
     }
 
     const transactionData = {
       id: transaction?.id || `transaction-${Date.now()}`,
       description: formData.description.trim(),
       amount: parseFloat(formData.amount),
-      category: formData.category,
+      category: formData.type === 'income' ? 'Income' : formData.category,
       date: formData.date,
       type: formData.type,
-      userId: userId, // Add userId to transaction data
+      userId: currentUserId,
     };
+
+    console.log('Saving transaction with category:', transactionData.category);
 
     try {
       if (transaction?.id) {
         dispatch(updateTransaction(transactionData));
-        // ADDED: Show update notification
         toast.success(`✅ Transaction updated successfully!`, {
           position: "top-right",
           autoClose: 3000,
         });
       } else {
         dispatch(addTransaction(transactionData));
-        // ADDED: Show success notification for adding transaction
         toast.success(`✅ ${formData.type === 'income' ? 'Income' : 'Expense'} added successfully!`, {
           position: "top-right",
           autoClose: 3000,
@@ -149,19 +166,6 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
     }));
   };
 
-  // Determine which categories to show based on transaction type
-  const currentCategories = formData.type === 'income' ? incomeCategories : categories;
-
-  // Handle category change for income (set description to match category)
-  const handleCategoryChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value,
-      ...(name === 'category' && prev.type === 'income' && { description: value })
-    }));
-  };
-
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
       <div className={`${isDark ? 'bg-gray-800' : 'bg-white'} rounded-xl p-6 w-full max-w-md shadow-2xl`}>
@@ -179,39 +183,23 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Description field - for income it's a dropdown, for expense it's text input */}
-          {formData.type === 'income' ? (
-            <div>
-              <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Income Source *</label>
-              <select
-                name="description"
-                value={formData.description}
-                onChange={handleInputChange}
-                className={`w-full ${isDark ? 'bg-gray-700 text-white' : 'bg-gray-100 text-gray-900'} rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500`}
-                required
-              >
-                <option value="">Select income source</option>
-                {incomeCategories.map(category => (
-                  <option key={category} value={category}>{category}</option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div>
-              <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Description *</label>
-              <input
-                type="text"
-                name="description"
-                value={formData.description}
-                onChange={handleInputChange}
-                className={`w-full ${isDark ? 'bg-gray-700 text-white' : 'bg-gray-100 text-gray-900'} rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500`}
-                placeholder="Enter expense description"
-                required
-              />
-            </div>
-          )}
+          {/* Description field - For income, it's a text input */}
+          <div>
+            <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+              {formData.type === 'income' ? 'Income Source *' : 'Description *'}
+            </label>
+            <input
+              type="text"
+              name="description"
+              value={formData.description}
+              onChange={handleInputChange}
+              className={`w-full ${isDark ? 'bg-gray-700 text-white' : 'bg-gray-100 text-gray-900'} rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              placeholder={formData.type === 'income' ? "Enter income source (e.g., Salary)" : "Enter expense description"}
+              required
+            />
+          </div>
 
-          {/* Amount field - Changed from ₹ to PKR */}
+          {/* Amount field */}
           <div>
             <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Amount (PKR) *</label>
             <input
@@ -227,24 +215,30 @@ const TransactionForm = ({ transaction, categories, isDark = true }) => {
             />
           </div>
 
-          {/* Category field - for income, category is same as description */}
-          <div>
-            <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
-              {formData.type === 'income' ? 'Income Type *' : 'Category *'}
-            </label>
-            <select
-              name="category"
-              value={formData.category}
-              onChange={handleCategoryChange}
-              className={`w-full ${isDark ? 'bg-gray-700 text-white' : 'bg-gray-100 text-gray-900'} rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500`}
-              required
-            >
-              <option value="">Select {formData.type === 'income' ? 'income type' : 'category'}</option>
-              {currentCategories.map(category => (
-                <option key={category} value={category}>{category}</option>
-              ))}
-            </select>
-          </div>
+          {/* Category field - Only for expenses */}
+          {formData.type === 'expense' && (
+            <div>
+              <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Category *</label>
+              <select
+                name="category"
+                value={formData.category}
+                onChange={handleInputChange}
+                className={`w-full ${isDark ? 'bg-gray-700 text-white' : 'bg-gray-100 text-gray-900'} rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                required
+              >
+                <option value="">Select category</option>
+                {categories?.map(category => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+              {formData.type === 'expense' && formData.category && 
+                !userBudgets.some(b => b.category === formData.category && b.limit > 0) && (
+                <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                  ⚠️ No budget set for this category. You need to set a budget first.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Type field - hidden (determined by which button was clicked) */}
           <input type="hidden" name="type" value={formData.type} />

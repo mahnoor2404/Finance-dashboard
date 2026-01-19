@@ -19,7 +19,11 @@ import {
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  Legend 
+  Legend,
+  RadialBarChart,
+  RadialBar,
+  AreaChart,
+  Area
 } from 'recharts';
 import { 
   Download, 
@@ -43,7 +47,13 @@ import {
   ArrowUpDown,
   Calendar,
   DollarSign,
-  IndianRupee
+  IndianRupee,
+  Home,
+  CreditCard,
+  PieChart as PieChartIcon,
+  TrendingUp as TrendingUpIcon2,
+  AlertTriangle,
+  AlertCircle
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 
@@ -55,6 +65,7 @@ const Dashboard = () => {
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState("All Types");
+  const [selectedCategory, setSelectedCategory] = useState("All Categories"); // NEW STATE FOR CATEGORY FILTER
   const [isMobile, setIsMobile] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showBudgetForm, setShowBudgetForm] = useState(false);
@@ -69,6 +80,9 @@ const Dashboard = () => {
   
   // State to track if welcome has been shown in this session
   const [welcomeShown, setWelcomeShown] = useState(false);
+  
+  // State to track if budget notification has been shown
+  const [budgetNotificationShown, setBudgetNotificationShown] = useState(false);
   
   useEffect(() => {
     const checkMobile = () => {
@@ -139,6 +153,16 @@ const Dashboard = () => {
   
   const isDark = theme === "dark";
   
+  // Check if user has any budgets set
+  const hasBudgets = useMemo(() => {
+    return userBudgets.some(budget => budget.limit > 0);
+  }, [userBudgets]);
+  
+  // Get budget categories
+  const budgetCategories = useMemo(() => {
+    return userBudgets.filter(b => b.limit > 0).map(b => b.category);
+  }, [userBudgets]);
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
@@ -158,9 +182,11 @@ const Dashboard = () => {
       userTransactions: userTransactions.length,
       userBudgets: userBudgets.length,
       isDark,
-      windowWidth: window.innerWidth
+      windowWidth: window.innerWidth,
+      hasBudgets,
+      budgetCategories
     });
-  }, [isMobile, userTransactions, userBudgets, isDark]);
+  }, [isMobile, userTransactions, userBudgets, isDark, hasBudgets, budgetCategories]);
   
   const { totalIncome, totalExpense, balance, percentageChange } = useMemo(() => {
     const income = userTransactions
@@ -187,7 +213,11 @@ const Dashboard = () => {
         (selectedType === "Income" && transaction.type === 'income') ||
         (selectedType === "Expense" && transaction.type === 'expense');
       
-      return matchesSearch && matchesType;
+      // NEW: Add category filter
+      const matchesCategory = selectedCategory === "All Categories" || 
+        transaction.category === selectedCategory;
+      
+      return matchesSearch && matchesType && matchesCategory;
     }).sort((a, b) => {
       if (sortBy === 'date') {
         const dateA = new Date(a.date);
@@ -198,101 +228,40 @@ const Dashboard = () => {
       }
       return 0;
     }).slice(0, 5);
-  }, [userTransactions, searchQuery, selectedType, sortBy, sortOrder]);
+  }, [userTransactions, searchQuery, selectedType, selectedCategory, sortBy, sortOrder]);
   
   const hasData = useMemo(() => {
     return userTransactions.length > 0 || userBudgets.some(budget => budget.limit > 0);
   }, [userTransactions, userBudgets]);
 
-  const monthlyData = useMemo(() => {
-    if (userTransactions.length === 0) {
-      const currentDate = new Date();
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const result = [];
-      
-      for (let i = 5; i >= 0; i--) {
-        const date = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-        const monthName = months[date.getMonth()];
-        const year = date.getFullYear().toString().slice(-2);
-        
-        result.push({
-          month: `${monthName} '${year}`,
-          Food: 0,
-          Transport: 0,
-          Entertainment: 0
-        });
-      }
-      
-      return result;
-    }
-    
-    const expenseTransactions = userTransactions.filter(t => t.type === 'expense');
-    
-    if (expenseTransactions.length === 0) {
-      const currentDate = new Date();
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const result = [];
-      
-      for (let i = 5; i >= 0; i--) {
-        const date = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-        const monthName = months[date.getMonth()];
-        const year = date.getFullYear().toString().slice(-2);
-        
-        result.push({
-          month: `${monthName} '${year}`,
-          Food: 0,
-          Transport: 0,
-          Entertainment: 0
-        });
-      }
-      
-      return result;
-    }
-    
-    const monthMap = new Map();
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    
+  // Daily spending data for the Spending Trend chart
+  const dailySpendingData = useMemo(() => {
     const currentDate = new Date();
-    for (let i = 5; i >= 0; i--) {
-      const date = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-      const monthName = months[date.getMonth()];
-      const year = date.getFullYear().toString().slice(-2);
-      const monthKey = `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`;
+    const result = [];
+    
+    // Get last 30 days
+    for (let i = 29; i >= 0; i--) {
+      const date = new Date();
+      date.setDate(currentDate.getDate() - i);
+      const dateString = date.toISOString().split('T')[0];
       
-      monthMap.set(monthKey, {
-        month: `${monthName} '${year}`,
-        Food: 0,
-        Transport: 0,
-        Entertainment: 0,
-        monthNum: date.getMonth()
+      // Calculate total spending for this day
+      const daySpending = userTransactions
+        .filter(t => {
+          const transDate = new Date(t.date);
+          return t.type === 'expense' && 
+                 transDate.toISOString().split('T')[0] === dateString;
+        })
+        .reduce((sum, t) => sum + t.amount, 0);
+      
+      result.push({
+        date: dateString,
+        displayDate: `${(date.getMonth() + 1).toString().padStart(2, '0')}/${date.getDate().toString().padStart(2, '0')}`,
+        spending: daySpending
       });
     }
     
-    expenseTransactions.forEach(transaction => {
-      const date = new Date(transaction.date);
-      const monthKey = `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`;
-      
-      if (monthMap.has(monthKey)) {
-        const monthData = monthMap.get(monthKey);
-        
-        if (transaction.category === 'Food') {
-          monthData.Food += transaction.amount;
-        } else if (transaction.category === 'Transport') {
-          monthData.Transport += transaction.amount;
-        } else if (transaction.category === 'Entertainment') {
-          monthData.Entertainment += transaction.amount;
-        }
-      }
-    });
-    
-    return Array.from(monthMap.values())
-      .sort((a, b) => a.monthNum - b.monthNum)
-      .map(({ month, Food, Transport, Entertainment }) => ({
-        month,
-        Food,
-        Transport,
-        Entertainment
-      }));
+    return result;
   }, [userTransactions]);
   
   const categoryData = useMemo(() => {
@@ -325,24 +294,57 @@ const Dashboard = () => {
     return expenses;
   }, [userTransactions]);
 
+  // Check if there are expenses but no budgets set
+  const hasExpensesNoBudgets = useMemo(() => {
+    return Object.keys(categoryExpenses).length > 0 && !hasBudgets;
+  }, [categoryExpenses, hasBudgets]);
+
+  // Show budget notification when expenses exist but no budgets are set
+  useEffect(() => {
+    if (hasExpensesNoBudgets && !budgetNotificationShown) {
+      const notificationKey = `budget_notification_${user?.uid}`;
+      const hasShown = sessionStorage.getItem(notificationKey);
+      
+      if (!hasShown) {
+        toast.warning('⚠️ You have expenses but no budgets set! Set budgets to track your spending.', {
+          position: "top-left",
+          autoClose: 5000,
+          toastId: `budget_notification_${user?.uid}`,
+          onOpen: () => {
+            sessionStorage.setItem(notificationKey, 'true');
+            setBudgetNotificationShown(true);
+          }
+        });
+      } else {
+        setBudgetNotificationShown(true);
+      }
+    }
+  }, [hasExpensesNoBudgets, budgetNotificationShown, user?.uid]);
+
+  // UPDATED: Prepare data for Budget vs Actual Spending chart with ONLY categories that have budgets
   const budgetVsActualData = useMemo(() => {
     const data = [];
     
+    // Only include categories that have budgets set
     userBudgets.forEach(budget => {
-      const actualSpending = categoryExpenses[budget.category] || 0;
-      const budgetLimit = budget.limit;
-      
-      if (budgetLimit > 0) {
-        const percentage = budgetLimit > 0 ? (actualSpending / budgetLimit) * 100 : 0;
+      if (budget.limit > 0) {
+        const category = budget.category;
+        const actualSpending = categoryExpenses[category] || 0;
+        const budgetLimit = budget.limit;
+        
+        const percentage = (actualSpending / budgetLimit) * 100;
+        const remaining = Math.max(0, budgetLimit - actualSpending);
         const status = percentage > 100 ? 'over' : percentage > 80 ? 'near' : 'under';
         
         data.push({
-          name: budget.category,
+          name: category,
           budget: budgetLimit,
           actual: actualSpending,
-          remaining: Math.max(0, budgetLimit - actualSpending),
+          remaining: remaining,
           percentage: percentage.toFixed(1),
-          status: status
+          status: status,
+          hasBudget: true,
+          hasExpenses: actualSpending > 0
         });
       }
     });
@@ -350,62 +352,73 @@ const Dashboard = () => {
     return data.sort((a, b) => b.budget - a.budget);
   }, [userBudgets, categoryExpenses]);
 
-  const hasActiveBudgets = useMemo(() => {
+  const hasBudgetOrExpenseData = useMemo(() => {
+    // Only show if there are budgets set (regardless of expenses)
     return userBudgets.some(budget => budget.limit > 0);
   }, [userBudgets]);
 
   const spendingChartData = useMemo(() => {
-    const monthlySpendingData = [];
+    // Get daily spending data for the current month
+    const dailySpending = {};
     const currentDate = new Date();
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const currentMonth = currentDate.getMonth();
+    const currentYear = currentDate.getFullYear();
     
-    for (let i = 5; i >= 0; i--) {
-      const date = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-      const monthName = months[date.getMonth()];
-      const year = date.getFullYear().toString().slice(-2);
-      const monthKey = `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`;
+    // Initialize last 15 days
+    for (let i = 14; i >= 0; i--) {
+      const date = new Date(currentYear, currentMonth, currentDate.getDate() - i);
+      const dateKey = date.toISOString().split('T')[0];
+      const displayDate = `${(date.getMonth() + 1).toString().padStart(2, '0')}/${date.getDate().toString().padStart(2, '0')}`;
       
-      let totalSpent = 0;
-      
-      userTransactions.forEach(transaction => {
-        if (transaction.type === 'expense') {
-          const transactionDate = new Date(transaction.date);
-          const transactionMonthKey = `${transactionDate.getFullYear()}-${(transactionDate.getMonth() + 1).toString().padStart(2, '0')}`;
-          
-          if (transactionMonthKey === monthKey) {
-            totalSpent += transaction.amount;
-          }
-        }
-      });
-      
-      monthlySpendingData.push({
-        month: `${monthName} '${year}`,
-        totalSpent: totalSpent
-      });
+      dailySpending[dateKey] = {
+        date: dateKey,
+        displayDate: displayDate,
+        totalSpent: 0
+      };
     }
     
-    return monthlySpendingData;
+    // Add actual spending data
+    userTransactions.forEach(transaction => {
+      if (transaction.type === 'expense') {
+        const transactionDate = new Date(transaction.date);
+        const dateKey = transactionDate.toISOString().split('T')[0];
+        
+        if (dailySpending[dateKey]) {
+          dailySpending[dateKey].totalSpent += transaction.amount;
+        }
+      }
+    });
+    
+    // Convert to array and sort by date
+    return Object.values(dailySpending)
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
   }, [userTransactions]);
 
   const budgetProgressData = useMemo(() => {
     const progressData = [];
     
+    // Only get categories that have budgets set
     userBudgets.forEach(budget => {
-      const actualSpending = categoryExpenses[budget.category] || 0;
-      const budgetLimit = budget.limit;
-      if (budgetLimit > 0 || actualSpending > 0) {
-        const percentage = budgetLimit > 0 ? (actualSpending / budgetLimit) * 100 : 0;
+      if (budget.limit > 0) {
+        const category = budget.category;
+        const actualSpending = categoryExpenses[category] || 0;
+        const budgetLimit = budget.limit;
+        
+        const percentage = (actualSpending / budgetLimit) * 100;
         const remaining = Math.max(0, budgetLimit - actualSpending);
-        const status = percentage > 100 ? 'over' : percentage > 80 ? 'near' : 'under';
+        const status = percentage > 100 ? 'over' : percentage > 90 ? 'near' : 'under';
         
         progressData.push({
-          category: budget.category,
+          category: category,
           budget: budgetLimit,
           spent: actualSpending,
           remaining: remaining,
           percentage: Math.min(percentage, 100),
           status: status,
-          statusText: percentage > 100 ? 'Over Budget' : percentage > 80 ? 'Near Limit' : 'Within Budget'
+          statusText: percentage > 100 ? 'Over Budget' : percentage > 90 ? 'Near Limit' : 'Within Budget',
+          hasBudget: true,
+          warning: percentage > 90 && percentage <= 100,
+          danger: percentage > 100
         });
       }
     });
@@ -467,17 +480,30 @@ const Dashboard = () => {
   const handleAddIncome = () => {
     dispatch(setEditingTransaction({ 
       type: 'income',
-      description: 'Salary',
-      category: 'Income',
+      description: '',
       userId: userId
     }));
     dispatch(setShowTransactionForm(true));
   };
 
   const handleAddExpense = () => {
+    // Check if budgets are set at all
+    if (!hasBudgets || budgetCategories.length === 0) {
+      toast.error('❌ Please set budgets first before adding expenses!', {
+        position: "top-left",
+        autoClose: 4000,
+      });
+      setShowBudgetForm(true);
+      return; // Return early to prevent opening transaction form
+    }
+    
+    // Get the first budget category
+    const firstBudgetCategory = budgetCategories[0] || categories[0] || 'Other';
+    
     dispatch(setEditingTransaction({ 
       type: 'expense',
-      category: categories[0],
+      description: '',
+      category: firstBudgetCategory,
       userId: userId
     }));
     dispatch(setShowTransactionForm(true));
@@ -521,6 +547,16 @@ const Dashboard = () => {
   const handleImportCSV = (event) => {
     const file = event.target.files[0];
     if (!file) return;
+
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith('.csv')) {
+      toast.error('❌ Please select a CSV file only!', {
+        position: "top-left",
+        autoClose: 4000,
+      });
+      event.target.value = '';
+      return;
+    }
 
     setImportLoading(true);
     const reader = new FileReader();
@@ -633,34 +669,6 @@ const Dashboard = () => {
     }
   };
 
-  const handleDownloadTemplate = () => {
-    const templateHeaders = ['Date', 'Category', 'Description', 'Amount', 'Type'];
-    const exampleData = [
-      ['2023-10-15', 'Food', 'Lunch at restaurant', '500', 'expense'],
-      ['2023-10-16', 'Income', 'Monthly Salary', '50000', 'income'],
-      ['2023-10-17', 'Transport', 'Fuel for car', '2000', 'expense'],
-      ['2023-10-18', 'Entertainment', 'Movie tickets', '800', 'expense']
-    ];
-    
-    const csvContent = [
-      templateHeaders.join(','),
-      ...exampleData.map(row => row.join(','))
-    ].join('\n');
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'transactions_template.csv';
-    a.click();
-    window.URL.revokeObjectURL(url);
-    
-    toast.success('📋 Template downloaded successfully!', {
-      position: "top-left",
-      autoClose: 3000,
-    });
-  };
-
   const handleSortByDate = () => {
     if (sortBy === 'date') {
       setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc');
@@ -681,15 +689,17 @@ const Dashboard = () => {
 
   const categoryColors = {
     'Food': '#fbbf24',
-    'Transport': '#ef4444', 
-    'Entertainment': '#10b981',
-    'Shopping': '#8b5cf6',
+    'Health': '#ef4444',
+    'Transport': '#10b981',
+    'Utilities': '#3b82f6',
+    'Entertainment': '#8b5cf6',
+    'Shopping': '#ec4899',
     'Bills': '#3b82f6',
-    'Others': '#ec4899',
+    'Others': '#6b7280',
     'Income': '#22c55e'
   };
 
-  const pieColors = ['#fbbf24', '#ef4444', '#10b981', '#8b5cf6', '#3b82f6', '#ec4899', '#22c55e'];
+  const pieColors = ['#fbbf24', '#ef4444', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#6b7280', '#22c55e'];
 
   const CustomLineTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
@@ -712,30 +722,69 @@ const Dashboard = () => {
   const CustomBudgetTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
       const data = payload[0].payload;
+      const hasBudget = data.budget > 0;
+      const hasSpending = data.actual > 0;
+      
       return (
         <div className={`p-2 sm:p-3 rounded-lg border shadow-lg text-xs sm:text-sm ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
           <p className={`font-semibold mb-1 sm:mb-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>{label}</p>
-          <p className="flex items-center gap-1 sm:gap-2 text-purple-600 dark:text-purple-400">
-            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-purple-500"></div>
-            <span className="font-medium">Budget Limit:</span>
-            <span>{formatCurrency(data.budget)}</span>
+          
+          {hasBudget ? (
+            <>
+              <p className="flex items-center gap-1 sm:gap-2">
+                <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-purple-500"></div>
+                <span className="font-medium">Budget Limit:</span>
+                <span>{formatCurrency(data.budget)}</span>
+              </p>
+              <p className="flex items-center gap-1 sm:gap-2">
+                <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-pink-500"></div>
+                <span className="font-medium">Actual Spending:</span>
+                <span>{formatCurrency(data.actual)}</span>
+              </p>
+              <p className="flex items-center gap-1 sm:gap-2">
+                <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-green-500"></div>
+                <span className="font-medium">Remaining:</span>
+                <span>{formatCurrency(data.remaining)}</span>
+              </p>
+              {data.budget > 0 && (
+                <p className="flex items-center gap-1 sm:gap-2 mt-1">
+                  <span className="font-medium">Usage:</span>
+                  <span className={data.status === 'over' ? 'text-red-500' : data.status === 'near' ? 'text-yellow-500' : 'text-green-500'}>
+                    {data.percentage}%
+                  </span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-yellow-600 dark:text-yellow-400 font-medium">
+              No budget set for this category
+            </p>
+          )}
+          
+          {!hasSpending && hasBudget && (
+            <p className="text-blue-600 dark:text-blue-400 mt-1">
+              No expenses recorded yet
+            </p>
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
+  // UPDATED: Custom tooltip for Spending Trend chart
+  const CustomSpendingTooltip = ({ active, payload, label }) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload;
+      return (
+        <div className={`p-2 sm:p-3 rounded-lg border shadow-lg text-xs sm:text-sm ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
+          <p className={`font-semibold mb-1 sm:mb-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>
+            {data.displayDate}
           </p>
-          <p className="flex items-center gap-1 sm:gap-2 text-pink-600 dark:text-pink-400">
-            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-pink-500"></div>
-            <span className="font-medium">Actual Spending:</span>
-            <span>{formatCurrency(data.actual)}</span>
-          </p>
-          <p className="flex items-center gap-1 sm:gap-2 text-green-600 dark:text-green-400">
-            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-green-500"></div>
-            <span className="font-medium">Remaining:</span>
-            <span>{formatCurrency(data.remaining)}</span>
-          </p>
-          <p className={`mt-1 sm:mt-2 font-medium ${parseFloat(data.percentage) > 100 ? 'text-red-600 dark:text-red-400' : parseFloat(data.percentage) > 80 ? 'text-yellow-600 dark:text-yellow-400' : 'text-green-600 dark:text-green-400'}`}>
-            {data.percentage}% of budget used
-          </p>
-          <p className={`text-xs mt-0.5 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-            {parseFloat(data.percentage) > 100 ? 'Over Budget!' : 
-             parseFloat(data.percentage) > 80 ? 'Near Budget Limit' : 'Within Budget'}
+          <p className="flex items-center gap-1 sm:gap-2">
+            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-blue-500"></div>
+            <span className="font-medium">Spending:</span>
+            <span>{formatCurrency(data.spending)}</span>
           </p>
         </div>
       );
@@ -743,15 +792,20 @@ const Dashboard = () => {
     return null;
   };
 
-  const CustomSpendingTooltip = ({ active, payload, label }) => {
+  const CustomPieTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
+      const data = payload[0].payload;
       return (
         <div className={`p-2 sm:p-3 rounded-lg border shadow-lg text-xs sm:text-sm ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-          <p className={`font-semibold mb-1 sm:mb-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>{label}</p>
-          <p className="flex items-center gap-1 sm:gap-2 text-blue-600 dark:text-blue-400">
-            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full bg-blue-500"></div>
-            <span className="font-medium">Total Spending:</span>
-            <span>{formatCurrency(payload[0].value)}</span>
+          <p className={`font-semibold mb-1 sm:mb-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>{data.name}</p>
+          <p className="flex items-center gap-1 sm:gap-2">
+            <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-full" style={{ backgroundColor: payload[0].color }}></div>
+            <span className="font-medium">Amount:</span>
+            <span>{formatCurrency(data.value)}</span>
+          </p>
+          <p className="flex items-center gap-1 sm:gap-2">
+            <span className="font-medium">Percentage:</span>
+            <span>{data.percentage}%</span>
           </p>
         </div>
       );
@@ -794,36 +848,32 @@ const Dashboard = () => {
             </div>
             
             <div className="space-y-3 sm:space-y-4">
-              <button 
-                onClick={() => document.getElementById('csv-import-input').click()}
-                className={`w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base ${importLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                disabled={importLoading}
-              >
-                {importLoading ? (
-                  <>
-                    <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
-                    Importing...
-                  </>
-                ) : (
-                  <>
-                    <Upload size={16} className="sm:w-5 sm:h-5" />
-                    Import CSV
-                  </>
-                )}
-              </button>
-
-              <button 
-                onClick={handleDownloadTemplate}
-                className="w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base"
-              >
-                <FileText size={16} className="sm:w-5 sm:h-5" />
-                Download Template
-              </button>
+              {/* Only show Import CSV button when there are transactions */}
+              {userTransactions.length > 0 && (
+                <button 
+                  onClick={() => document.getElementById('csv-import-input').click()}
+                  className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'} py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base ${importLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  disabled={importLoading}
+                >
+                  {importLoading ? (
+                    <>
+                      <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                      Importing...
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={16} className="sm:w-5 sm:h-5" />
+                      Import CSV
+                    </>
+                  )}
+                </button>
+              )}
               
-              {hasData && (
+              {/* Only show Export CSV button when there are transactions */}
+              {userTransactions.length > 0 && (
                 <button 
                   onClick={handleExportCSV}
-                  className="w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base"
+                  className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'} py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base`}
                 >
                   <Download size={16} className="sm:w-5 sm:h-5" />
                   Export CSV
@@ -832,7 +882,7 @@ const Dashboard = () => {
               
               <button 
                 onClick={toggleTheme}
-                className="w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base"
+                className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'} py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-sm sm:text-base`}
               >
                 {isDark ? <Sun size={16} className="sm:w-5 sm:h-5" /> : <Moon size={16} className="sm:w-5 sm:h-5" />}
                 {isDark ? "Light Mode" : "Dark Mode"}
@@ -852,525 +902,180 @@ const Dashboard = () => {
       )}
 
       <div className={`bg-white dark:bg-gray-900 ${isMobile ? 'w-full min-h-screen overflow-x-hidden' : 'rounded-2xl shadow-2xl max-w-7xl mx-auto overflow-hidden'}`}>
-        <div className={`text-gray-900 dark:text-white ${isMobile ? 'p-3 sm:p-4' : 'p-4 sm:p-6 max-h-[80vh] overflow-y-auto'}`}>
-          <div className={`flex justify-between items-center ${isMobile ? 'mb-4 sm:mb-6 pl-12' : 'mb-6 sm:mb-8'}`}>
-            <div className="flex items-center gap-2 sm:gap-3">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-blue-500 to-blue-700 rounded-lg flex items-center justify-center text-lg sm:text-xl">
-                💳
-              </div>
-              <h1 className="text-lg sm:text-xl md:text-2xl font-bold">Personal Finance Dashboard</h1>
-            </div>
-            
-            {!isMobile && (
+        {/* NAVBAR - Only this section has card background */}
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-t-xl">
+          <div className={`text-gray-900 dark:text-white ${isMobile ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
+            <div className={`flex justify-between items-center ${isMobile ? 'mb-6 sm:mb-8 pl-12' : 'mb-6 sm:mb-8'}`}>
               <div className="flex items-center gap-2 sm:gap-3">
-                <div className="flex items-center gap-1 sm:gap-2 mr-1 sm:mr-2">
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-purple-600 flex items-center justify-center font-bold text-white text-xs sm:text-sm">
-                    {user?.displayName?.charAt(0) || user?.email?.charAt(0)?.toUpperCase() || 'G'}
-                  </div>
-                  <div className="text-right hidden md:block">
-                    <p className="text-xs text-gray-400 dark:text-gray-300">Welcome</p>
-                    <p className="text-sm font-medium max-w-[120px] sm:max-w-[150px] truncate">
-                      {user?.displayName || user?.email?.split('@')[0] || 'Guest User'}
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="flex gap-1 sm:gap-2">
-                  <button 
-                    onClick={toggleTheme}
-                    className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg flex items-center justify-center transition-colors"
-                    title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-                  >
-                    {isDark ? <Sun size={16} className="sm:w-5 sm:h-5 text-yellow-300" /> : <Moon size={16} className="sm:w-5 sm:h-5 text-gray-700" />}
-                  </button>
-                  
-                  <button 
-                    onClick={handleLogout}
-                    className={`w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-red-600 hover:bg-red-700 rounded-lg flex items-center justify-center transition-colors ${logoutLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    title="Logout"
-                    disabled={logoutLoading}
-                  >
-                    {logoutLoading ? (
-                      <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    ) : (
-                      <LogOut size={16} className="sm:w-5 sm:h-5" />
-                    )}
-                  </button>
-                </div>
+                {isDark ? (
+                  <img 
+                    src="/src/images/dark mod.png" 
+                    alt="Expensify Bird Logo" 
+                    className="w-8 h-8 sm:w-10 sm:h-10 object-contain"
+                  />
+                ) : (
+                  <img 
+                    src="/src/images/lightmode.png" 
+                    alt="Expensify Bird Logo" 
+                    className="w-8 h-8 sm:w-10 sm:h-10 object-contain"
+                  />
+                )}
+                <h1 className="text-lg sm:text-xl md:text-2xl font-bold text-gray-900 dark:text-white">
+                  Expensify
+                </h1>
               </div>
-            )}
+              {!isMobile && (
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex items-center gap-1 sm:gap-2 mr-1 sm:mr-2">
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-purple-600 flex items-center justify-center font-bold text-white text-xs sm:text-sm">
+                      {user?.displayName?.charAt(0) || user?.email?.charAt(0)?.toUpperCase() || 'G'}
+                    </div>
+                    <div className="text-right hidden md:block">
+                      <p className="text-xs text-gray-400 dark:text-gray-300">Welcome</p>
+                      <p className="text-sm font-medium max-w-[120px] sm:max-w-[150px] truncate">
+                        {user?.displayName || user?.email?.split('@')[0] || 'Guest User'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex gap-1 sm:gap-2">
+                    <button 
+                      onClick={toggleTheme}
+                      className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg flex items-center justify-center transition-colors"
+                      title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                    >
+                      {isDark ? <Sun size={16} className="sm:w-5 sm:h-5 text-yellow-300" /> : <Moon size={16} className="sm:w-5 sm:h-5 text-gray-700" />}
+                    </button>
+                    <button 
+                      onClick={handleLogout}
+                      className={`w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-red-600 hover:bg-red-700 rounded-lg flex items-center justify-center transition-colors ${logoutLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      title="Logout"
+                      disabled={logoutLoading}
+                    >
+                      {logoutLoading ? (
+                        <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      ) : (
+                        <LogOut size={16} className="sm:w-5 sm:h-5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6">
-            {/* Total Balance Block - Blue outline */}
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 border-l-4 border-blue-500">
-              <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-1 sm:mb-2">Total Balance</div>
-              <div className="text-xl sm:text-2xl md:text-3xl font-bold flex items-center justify-between">
-                {formatCurrency(balance)}
-                <span className={`text-xs sm:text-sm font-medium flex items-center gap-0.5 sm:gap-1 ${balance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                  {balance >= 0 ? <TrendingUp size={12} className="sm:w-4 sm:h-4" /> : <TrendingDown size={12} className="sm:w-4 sm:h-4" />} {percentageChange}%
-                </span>
+        </div>
+        {/* END NAVBAR */}
+        
+        {/* Rest of dashboard content - has original background */}
+        <div className={`text-gray-900 dark:text-white ${isMobile ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
+          {/* ROW 1: Financial Overview Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
+            {/* Current Balance - ONLY CURRENT BALANCE TEXT AND AMOUNT */}
+            <div className={`bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 border-2 border-blue-500`}>
+              <div className="mb-2">
+                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Current Balance</div>
               </div>
-              <div className="flex justify-between text-xs sm:text-sm mt-1 sm:mt-2">
-                <span className="text-green-600 dark:text-green-400">Income: {formatCurrency(totalIncome)}</span>
-                <span className="text-red-600 dark:text-red-400">Expense: {formatCurrency(totalExpense)}</span>
+              <div className={`text-xl sm:text-2xl md:text-3xl font-bold ${balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                {formatCurrency(balance)}
               </div>
             </div>
 
-            {/* Add Income Block - Green outline */}
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center border-l-4 border-green-500">
-              <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-1 sm:mb-2">Total Income</div>
-              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-green-600 dark:text-green-400 mb-2 sm:mb-4">
+            {/* Total Income */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 flex flex-col items-start justify-center border-2 border-green-500">
+              <div className="mb-2">
+                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Total Income</div>
+              </div>
+              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-green-600 dark:text-green-400 mb-3">
                 {formatCurrency(totalIncome)}
               </div>
               <button 
                 onClick={handleAddIncome}
-                className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 bg-green-600/20 hover:bg-green-600/30 dark:bg-green-600/20 dark:hover:bg-green-600/30 rounded-full flex items-center justify-center transition-colors group border-2 border-green-500 dark:border-green-400"
+                className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-green-100 hover:bg-green-200 text-green-800'} py-2 rounded-lg flex items-center justify-center transition-colors text-sm`}
                 title="Add Income"
               >
-                <Plus size={20} className="sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 text-green-600 dark:text-green-400 group-hover:text-green-700 dark:group-hover:text-green-300" />
+                Add Income
               </button>
             </div>
 
-            {/* Add Expense Block - Red outline */}
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center border-l-4 border-red-500">
-              <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-1 sm:mb-2">Total Expense</div>
-              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-red-600 dark:text-red-400 mb-2 sm:mb-4">
+            {/* Total Expense */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 flex flex-col items-start justify-center border-2 border-red-500">
+              <div className="mb-2">
+                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Total Expense</div>
+              </div>
+              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-red-600 dark:text-red-400 mb-3">
                 {formatCurrency(totalExpense)}
               </div>
+              {!hasBudgets && (
+                <div className="text-xs text-yellow-600 dark:text-yellow-400 mb-1 sm:mb-2 text-center">
+                  Set budget first!
+                </div>
+              )}
               <button 
                 onClick={handleAddExpense}
-                className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 bg-red-600/20 hover:bg-red-600/30 dark:bg-red-600/20 dark:hover:bg-red-600/30 rounded-full flex items-center justify-center transition-colors group border-2 border-red-500 dark:border-red-400"
-                title="Add Expense"
+                className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-red-100 hover:bg-red-200 text-red-800'} py-2 rounded-lg flex items-center justify-center transition-colors text-sm`}
+                title={hasBudgets ? "Add Expense" : "Click to set budget first"}
               >
-                <Plus size={20} className="sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 text-red-600 dark:text-red-400 group-hover:text-red-700 dark:group-hover:text-red-300" />
+                Add Expense
               </button>
             </div>
 
-            {/* Budget Manager Block - Purple outline */}
+            {/* Budget Manager */}
             <div 
-              className="bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center cursor-pointer transition-colors border-l-4 border-purple-500"
+              className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 flex flex-col items-start justify-center cursor-pointer transition-colors border-2 border-purple-500"
               onClick={() => setShowBudgetForm(true)}
             >
-              <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-1 sm:mb-2">Budget Manager</div>
-              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-purple-600 dark:text-purple-400 mb-2 sm:mb-4">
+              <div className="mb-2">
+                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Budget Manager</div>
+              </div>
+              <div className="text-xl sm:text-2xl md:text-3xl font-bold text-purple-600 dark:text-purple-400 mb-3">
                 {budgetCategoriesCount} Categories
               </div>
-              <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 bg-blue-600/20 hover:bg-blue-600/30 dark:bg-blue-600/20 dark:hover:bg-blue-600/30 rounded-full flex items-center justify-center transition-colors group border-2 border-blue-500 dark:border-blue-400">
-                <Target size={20} className="sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 text-blue-600 dark:text-blue-400 group-hover:text-blue-700 dark:group-hover:text-blue-300" />
-              </div>
+              {!hasBudgets && (
+                <div className="text-xs text-yellow-600 dark:text-yellow-400 mb-1 sm:mb-2 text-center">
+                  Set budgets to track expenses
+                </div>
+              )}
+              <button 
+                onClick={() => setShowBudgetForm(true)}
+                className={`w-full ${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-purple-100 hover:bg-purple-200 text-purple-800'} py-2 rounded-lg flex items-center justify-center transition-colors text-sm`}
+                title="Set Budget"
+              >
+                Set Budget
+              </button>
             </div>
           </div>
 
-          {/* SPENDING CHART SECTION */}
-          <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 mb-4 sm:mb-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center mb-4 sm:mb-6 gap-2 sm:gap-0">
-              <div>
-                <div className="text-base sm:text-lg font-semibold flex items-center gap-1 sm:gap-2">
-                  <BarChart2 size={16} className="sm:w-5 sm:h-5" />
-                  Total Spending Overview
-                </div>
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Last 6 months spending analysis</div>
-              </div>
-              <div className="text-left sm:text-right">
-                <div className="text-lg sm:text-xl md:text-2xl font-bold text-blue-600 dark:text-blue-400">
-                  {formatCurrency(totalExpense)}
-                </div>
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">
-                  Total Expense
-                </div>
-              </div>
-            </div>
-            
-            <div className="h-48 sm:h-56 md:h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={spendingChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#374151" : "#e5e7eb"} />
-                  <XAxis 
-                    dataKey="month" 
-                    stroke={isDark ? "#9CA3AF" : "#6b7280"}
-                    tick={{ fontSize: isMobile ? 10 : 12 }}
-                  />
-                  <YAxis 
-                    stroke={isDark ? "#9CA3AF" : "#6b7280"}
-                    tickFormatter={(value) => value > 0 ? `${formatCurrency(value)}` : `${formatCurrency(0)}`}
-                    tick={{ fontSize: isMobile ? 10 : 12 }}
-                  />
-                  <Tooltip content={<CustomSpendingTooltip />} />
-                  <Legend />
-                  <Line 
-                    type="monotone" 
-                    dataKey="totalSpent" 
-                    name="Total Spending"
-                    stroke="#3b82f6" 
-                    strokeWidth={isMobile ? 2 : 3}
-                    dot={{ r: isMobile ? 3 : 5 }}
-                    activeDot={{ r: isMobile ? 4 : 8 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-            
-            <div className="mt-4 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-3 md:gap-4">
-              <div className="p-2 sm:p-3 rounded-lg bg-white dark:bg-gray-700/50">
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Highest Month</div>
-                <div className="font-semibold text-sm">
-                  {spendingChartData.length > 0 
-                    ? spendingChartData.reduce((max, month) => 
-                        month.totalSpent > max.totalSpent ? month : max
-                      ).month
-                    : 'N/A'}
-                </div>
-                <div className="text-blue-600 dark:text-blue-400 text-xs sm:text-sm">
-                  {spendingChartData.length > 0 
-                    ? formatCurrency(spendingChartData.reduce((max, month) => 
-                        month.totalSpent > max.totalSpent ? month : max
-                      ).totalSpent)
-                    : `${formatCurrency(0)}`}
-                </div>
-              </div>
-              
-              <div className="p-2 sm:p-3 rounded-lg bg-white dark:bg-gray-700/50">
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Lowest Month</div>
-                <div className="font-semibold text-sm">
-                  {spendingChartData.length > 0 
-                    ? spendingChartData.reduce((min, month) => 
-                        month.totalSpent < min.totalSpent ? month : min
-                      ).month
-                    : 'N/A'}
-                </div>
-                <div className="text-green-600 dark:text-green-400 text-xs sm:text-sm">
-                  {spendingChartData.length > 0 
-                    ? formatCurrency(spendingChartData.reduce((min, month) => 
-                        month.totalSpent < min.totalSpent ? month : min
-                      ).totalSpent)
-                    : `${formatCurrency(0)}`}
-                </div>
-              </div>
-              
-              <div className="p-2 sm:p-3 rounded-lg bg-white dark:bg-gray-700/50">
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Avg Monthly</div>
-                <div className="font-semibold text-sm">Spending</div>
-                <div className="text-yellow-600 dark:text-yellow-400 text-xs sm:text-sm">
-                  {spendingChartData.length > 0 
-                    ? formatCurrency(spendingChartData.reduce((sum, month) => sum + month.totalSpent, 0) / spendingChartData.length)
-                    : `${formatCurrency(0)}`}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* BUDGET PROGRESS SECTION */}
-          <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 mb-4 sm:mb-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center mb-4 sm:mb-6 gap-2 sm:gap-0">
-              <div>
-                <div className="text-base sm:text-lg font-semibold flex items-center gap-1 sm:gap-2">
-                  <Target size={16} className="sm:w-5 sm:h-5" />
-                  Budget Progress by Category
-                </div>
-                <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Budget vs Actual Spending</div>
-              </div>
-              
-              <div className="text-left sm:text-right">
-                <div className="flex gap-2 sm:gap-3 md:gap-4">
-                  <div>
-                    <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Total Budget</div>
-                    <div className="text-base sm:text-lg font-semibold text-purple-600 dark:text-purple-400">
-                      {formatCurrency(budgetTotals.totalBudget)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Total Spent</div>
-                    <div className="text-base sm:text-lg font-semibold text-blue-600 dark:text-blue-400">
-                      {formatCurrency(budgetTotals.totalSpent)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Remaining</div>
-                    <div className="text-base sm:text-lg font-semibold text-green-600 dark:text-green-400">
-                      {formatCurrency(budgetTotals.totalRemaining)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-gray-700">
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Category</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Budget</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Spent</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Remaining</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Progress</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {budgetProgressData.some(item => item.budget > 0 || item.spent > 0) ? (
-                    budgetProgressData
-                      .filter(item => item.budget > 0 || item.spent > 0)
-                      .map((item, index) => (
-                        <tr 
-                          key={item.category} 
-                          className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors"
-                        >
-                          <td className="py-3 sm:py-4 px-2 sm:px-4 font-medium text-xs sm:text-sm">{item.category}</td>
-                          <td className="py-3 sm:py-4 px-2 sm:px-4 text-purple-600 dark:text-purple-500 text-xs sm:text-sm">{formatCurrency(item.budget)}</td>
-                          <td className="py-3 sm:py-4 px-2 sm:px-4 text-blue-600 dark:text-blue-500 text-xs sm:text-sm">{formatCurrency(item.spent)}</td>
-                          <td className="py-3 sm:py-4 px-2 sm:px-4 text-green-600 dark:text-green-500 text-xs sm:text-sm">{formatCurrency(item.remaining)}</td>
-                          <td className="py-3 sm:py-4 px-2 sm:px-4">
-                            <div className="flex items-center gap-1 sm:gap-2 md:gap-3">
-                              <div className="w-full rounded-full h-1.5 sm:h-2 bg-gray-200 dark:bg-gray-700">
-                                <div 
-                                  className="h-full rounded-full"
-                                  style={{ 
-                                    width: `${item.percentage}%`,
-                                    backgroundColor: 
-                                      item.status === 'over' 
-                                        ? '#ef4444' 
-                                        : item.status === 'near'
-                                        ? '#f59e0b'
-                                        : '#10b981'
-                                  }}
-                                ></div>
-                              </div>
-                              <span className="text-xs sm:text-sm whitespace-nowrap">{item.percentage.toFixed(1)}%</span>
-                            </div>
-                          </td>
-                          <td className="py-3 sm:py-4 px-2 sm:px-4">
-                            <span 
-                              className={`px-1.5 sm:px-2 md:px-3 py-0.5 sm:py-1 rounded-full text-xs font-medium flex items-center gap-0.5 sm:gap-1 ${
-                                item.status === 'over' 
-                                  ? 'bg-red-500/20 text-red-600 dark:text-red-400' 
-                                  : item.status === 'near'
-                                  ? 'bg-yellow-500/20 text-yellow-600 dark:text-yellow-400'
-                                  : 'bg-green-500/20 text-green-600 dark:text-green-400'
-                              }`}
-                            >
-                              {item.status === 'over' ? (
-                                <TrendingUpIcon size={10} className="sm:w-3 sm:h-3" />
-                              ) : item.status === 'near' ? (
-                                <TrendingUpIcon size={10} className="sm:w-3 sm:h-3" />
-                              ) : (
-                                <TrendingDownIcon size={10} className="sm:w-3 sm:h-3" />
-                              )}
-                              <span className="hidden xs:inline">{item.statusText}</span>
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                  ) : (
-                    <tr>
-                      <td colSpan="6" className="py-6 sm:py-8 text-center text-gray-500 dark:text-gray-400">
-                        <div className="flex flex-col items-center justify-center">
-                          <Target size={32} className="sm:w-12 sm:h-12 mb-2 sm:mb-4 text-gray-300 dark:text-gray-600" />
-                          <div className="text-base sm:text-lg mb-1 sm:mb-2">No budgets set yet</div>
-                          <div className="text-xs sm:text-sm mb-3 sm:mb-4">Set your first budget to track spending progress</div>
-                          <button 
-                            onClick={() => setShowBudgetForm(true)}
-                            className="bg-blue-600 hover:bg-blue-700 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
-                          >
-                            <Target size={14} className="sm:w-4 sm:h-4" />
-                            Set Your First Budget
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  
-                  {budgetProgressData.length > 0 && (
-                    <tr className="font-bold bg-gray-100 dark:bg-gray-700/50">
-                      <td className="py-3 sm:py-4 px-2 sm:px-4 text-xs sm:text-sm">Total</td>
-                      <td className="py-3 sm:py-4 px-2 sm:px-4 text-purple-600 dark:text-purple-500 text-xs sm:text-sm">{formatCurrency(budgetTotals.totalBudget)}</td>
-                      <td className="py-3 sm:py-4 px-2 sm:px-4 text-blue-600 dark:text-blue-500 text-xs sm:text-sm">{formatCurrency(budgetTotals.totalSpent)}</td>
-                      <td className="py-3 sm:py-4 px-2 sm:px-4 text-green-600 dark:text-green-500 text-xs sm:text-sm">{formatCurrency(budgetTotals.totalRemaining)}</td>
-                      <td className="py-3 sm:py-4 px-2 sm:px-4">
-                        <div className="flex items-center gap-1 sm:gap-2 md:gap-3">
-                          <div className="w-full rounded-full h-1.5 sm:h-2 bg-gray-200 dark:bg-gray-700">
-                            <div 
-                              className="h-full rounded-full bg-gray-500"
-                              style={{ 
-                                width: `${budgetTotals.totalBudget > 0 ? (budgetTotals.totalSpent / budgetTotals.totalBudget) * 100 : 0}%`
-                              }}
-                            ></div>
-                          </div>
-                          <span className="text-xs sm:text-sm whitespace-nowrap">
-                            {budgetTotals.totalBudget > 0 ? ((budgetTotals.totalSpent / budgetTotals.totalBudget) * 100).toFixed(1) : 0}%
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 sm:py-4 px-2 sm:px-4">
-                        <span className={`px-1.5 sm:px-2 md:px-3 py-0.5 sm:py-1 rounded-full text-xs font-medium ${
-                          budgetTotals.totalSpent > budgetTotals.totalBudget 
-                            ? 'bg-red-500/20 text-red-600 dark:text-red-400' 
-                            : budgetTotals.totalSpent > budgetTotals.totalBudget * 0.8
-                            ? 'bg-yellow-500/20 text-yellow-600 dark:text-yellow-400'
-                            : 'bg-green-500/20 text-green-600 dark:text-green-400'
-                        }`}>
-                          {budgetTotals.totalSpent > budgetTotals.totalBudget ? 'Over Budget' : budgetTotals.totalSpent > budgetTotals.totalBudget * 0.8 ? 'Near Limit' : 'Within Budget'}
-                        </span>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Original Chart Sections */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-4 sm:mb-6">
-            {/* Monthly Spending Trends Chart */}
+          {/* ROW 2: Budget Charts Side by Side */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
+            {/* Budget vs Actual Spending */}
             <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
               <div className="flex justify-between items-center mb-4 sm:mb-6">
                 <div>
-                  <div className="text-base sm:text-lg font-semibold">Monthly Spending Trends</div>
-                  <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Last 6 months</div>
-                </div>
-              </div>
-              <div className="h-48 sm:h-56 md:h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={monthlyData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#374151" : "#e5e7eb"} />
-                    <XAxis 
-                      dataKey="month" 
-                      stroke={isDark ? "#9CA3AF" : "#6b7280"}
-                      tick={{ fontSize: isMobile ? 10 : 12 }}
-                    />
-                    <YAxis 
-                      stroke={isDark ? "#9CA3AF" : "#6b7280"}
-                      tickFormatter={(value) => value > 0 ? `${formatCurrency(value)}` : `${formatCurrency(0)}`}
-                      tick={{ fontSize: isMobile ? 10 : 12 }}
-                    />
-                    <Tooltip content={<CustomLineTooltip />} />
-                    <Legend />
-                    <Line 
-                      type="monotone" 
-                      dataKey="Food" 
-                      stroke={categoryColors['Food']} 
-                      strokeWidth={isMobile ? 1.5 : 2}
-                      name="Food"
-                      dot={{ r: isMobile ? 3 : 4 }}
-                      activeDot={{ r: isMobile ? 4 : 6 }}
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="Transport" 
-                      stroke={categoryColors['Transport']} 
-                      strokeWidth={isMobile ? 1.5 : 2}
-                      name="Transport"
-                      dot={{ r: isMobile ? 3 : 4 }}
-                      activeDot={{ r: isMobile ? 4 : 6 }}
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="Entertainment" 
-                      stroke={categoryColors['Entertainment']} 
-                      strokeWidth={isMobile ? 1.5 : 2}
-                      name="Entertainment"
-                      dot={{ r: isMobile ? 3 : 4 }}
-                      activeDot={{ r: isMobile ? 4 : 6 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex gap-2 sm:gap-3 md:gap-4 mt-3 sm:mt-4 flex-wrap">
-                <div className="flex items-center gap-1 sm:gap-2">
-                  <div className="w-3 h-3 sm:w-4 sm:h-4 bg-yellow-500 rounded"></div>
-                  <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">Food</span>
-                </div>
-                <div className="flex items-center gap-1 sm:gap-2">
-                  <div className="w-3 h-3 sm:w-4 sm:h-4 bg-red-500 rounded"></div>
-                  <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">Transport</span>
-                </div>
-                <div className="flex items-center gap-1 sm:gap-2">
-                  <div className="w-3 h-3 sm:w-4 sm:h-4 bg-green-500 rounded"></div>
-                  <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">Entertainment</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Category Breakdown Chart */}
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
-              <div className="flex justify-between items-center mb-4 sm:mb-6">
-                <div className="text-base sm:text-lg font-semibold">Category Breakdown</div>
-              </div>
-              <div className="h-48 sm:h-56 md:h-64">
-                {categoryData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={categoryData}
-                        cx="50%"
-                        cy="50%"
-                        labelLine={false}
-                        label={({ name, percentage, value }) => `${name}: ${formatCurrency(value)} (${percentage}%)`}
-                        outerRadius={isMobile ? 60 : 80}
-                        fill="#8884d8"
-                        dataKey="value"
-                      >
-                        {categoryData.map((entry, index) => (
-                          <Cell 
-                            key={`cell-${index}`} 
-                            fill={categoryColors[entry.name] || pieColors[index % pieColors.length]} 
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip 
-                        formatter={(value) => [formatCurrency(value), 'Amount']}
-                        contentStyle={{ 
-                          backgroundColor: isDark ? '#1F2937' : '#ffffff', 
-                          borderColor: isDark ? '#4B5563' : '#e5e7eb',
-                          borderRadius: '8px',
-                          color: isDark ? '#ffffff' : '#000000',
-                          fontSize: isMobile ? '12px' : '14px'
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
-                    <div className="text-center">
-                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No expense data yet</div>
-                      <div className="text-xs sm:text-sm">Add expense transactions to see breakdown</div>
-                    </div>
+                  <div className="text-base sm:text-lg font-semibold">
+                    Budget vs Actual Spending
                   </div>
-                )}
-              </div>
-              {categoryData.length > 0 && (
-                <div className="flex flex-col gap-1 sm:gap-2 mt-3 sm:mt-4">
-                  {categoryData.slice(0, 3).map((item, index) => (
-                    <div key={item.name} className="flex items-center justify-between">
-                      <div className="flex items-center gap-1 sm:gap-2">
-                        <div 
-                          className="w-3 h-3 sm:w-4 sm:h-4 rounded" 
-                          style={{ backgroundColor: categoryColors[item.name] || pieColors[index % pieColors.length] }}
-                        ></div>
-                        <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">{item.name}</span>
-                      </div>
-                      <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">{formatCurrency(item.value)} ({item.percentage}%)</span>
-                    </div>
-                  ))}
                 </div>
-              )}
-            </div>
-
-            {/* Budget vs Actual Chart */}
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
-              <div className="flex justify-between items-center mb-4 sm:mb-6">
-                <div className="text-base sm:text-lg font-semibold">Budget vs Actual Spending</div>
-                <button 
-                  onClick={() => setShowBudgetForm(true)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-2 sm:px-3 py-1 rounded-lg text-xs sm:text-sm flex items-center gap-0.5 sm:gap-1 transition-colors"
-                >
-                  <Target size={12} className="sm:w-3 sm:h-3" />
-                  Set Budget
-                </button>
               </div>
               
-              <div className="h-48 sm:h-56 md:h-64">
-                {hasActiveBudgets ? (
+              <div className="h-64 sm:h-72">
+                {hasExpensesNoBudgets ? (
+                  <div className="h-full flex items-center justify-center">
+                    <div className="text-center p-6">
+                      <Target size={32} className="sm:w-12 sm:h-12 mx-auto mb-4 text-yellow-500" />
+                      <div className="text-base sm:text-lg font-medium text-yellow-600 dark:text-yellow-400 mb-2">
+                        Set Budgets First!
+                      </div>
+                      <div className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                        You have expenses but no budgets set. Set budgets to track your spending.
+                      </div>
+                      <button 
+                        onClick={() => setShowBudgetForm(true)}
+                        className="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg transition-colors text-sm"
+                      >
+                        Set Budget Now
+                      </button>
+                    </div>
+                  </div>
+                ) : hasBudgetOrExpenseData ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={budgetVsActualData}>
                       <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#374151" : "#e5e7eb"} />
@@ -1388,14 +1093,14 @@ const Dashboard = () => {
                       <Legend />
                       <Bar 
                         dataKey="budget" 
+                        name="Budget Limit"
                         fill="#8b5cf6"
-                        name="Budget Limit" 
                         radius={[4, 4, 0, 0]}
                       />
                       <Bar 
                         dataKey="actual" 
+                        name="Actual Spending"
                         fill="#ec4899"
-                        name="Actual Spending" 
                         radius={[4, 4, 0, 0]}
                       />
                     </BarChart>
@@ -1404,91 +1109,252 @@ const Dashboard = () => {
                   <div className="h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
                     <div className="text-center">
                       <Target size={32} className="sm:w-12 sm:h-12 mx-auto mb-2 sm:mb-4 text-gray-300 dark:text-gray-600" />
-                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No budgets set yet</div>
-                      <div className="text-xs sm:text-sm mb-3 sm:mb-4">Set your first budget to track spending</div>
+                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No budget or expense data yet</div>
+                      <div className="text-xs sm:text-sm mb-3 sm:mb-4">Set budgets or add expenses to see comparison</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Budget Progress */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
+              <div className="flex justify-between items-center mb-4 sm:mb-6">
+                <div>
+                  <div className="text-base sm:text-lg font-semibold">
+                    Budget Progress
+                  </div>
+                </div>
+              </div>
+            
+              <div className="space-y-4 sm:space-y-5">
+                {budgetProgressData.length > 0 ? (
+                  budgetProgressData.map((item, index) => (
+                    <div key={item.category} className="space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
+                          <div className="font-medium text-xs sm:text-sm text-gray-800 dark:text-gray-200">
+                            {item.category}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">
+                            {formatCurrency(item.spent)} / {formatCurrency(item.budget)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="w-full rounded-full h-1.5 sm:h-2 bg-gray-200 dark:bg-gray-700">
+                        <div 
+                          className="h-full rounded-full"
+                          style={{ 
+                            width: `${item.percentage}%`,
+                            backgroundColor: 
+                              item.status === 'over' 
+                                ? '#ef4444' 
+                                : item.status === 'near'
+                                ? '#f59e0b'
+                                : '#10b981'
+                          }}
+                        ></div>
+                      </div>
+                      {/* Warning and Danger Messages */}
+                      {item.warning && item.percentage <= 100 && (
+                        <div className="flex items-center gap-1 text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                          <AlertTriangle size={12} />
+                          <span>Warning: Spending has reached {item.percentage.toFixed(1)}% of budget</span>
+                        </div>
+                      )}
+                      {item.danger && (
+                        <div className="flex items-center gap-1 text-xs text-red-600 dark:text-red-400 mt-1">
+                          <AlertCircle size={12} />
+                          <span>Danger: Budget exceeded by {(item.percentage - 100).toFixed(1)}%</span>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="py-6 sm:py-8 text-center text-gray-500 dark:text-gray-400">
+                    <div className="flex flex-col items-center justify-center">
+                      <Target size={32} className="sm:w-12 sm:h-12 mb-2 sm:mb-4 text-gray-300 dark:text-gray-600" />
+                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No budget data yet</div>
+                      <div className="text-xs sm:text-sm mb-3 sm:mb-4">Set budgets to track your spending progress</div>
                       <button 
                         onClick={() => setShowBudgetForm(true)}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors mx-auto text-xs sm:text-sm"
+                        className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors text-sm"
                       >
-                        <Target size={14} className="sm:w-4 sm:h-4" />
-                        Set Your First Budget
+                        Set Budget Now
                       </button>
                     </div>
                   </div>
                 )}
               </div>
-              
-              {hasActiveBudgets && (
-                <div className="flex gap-2 sm:gap-3 md:gap-4 mt-3 sm:mt-4">
-                  <div className="flex items-center gap-1 sm:gap-2">
-                    <div className="w-3 h-3 sm:w-4 sm:h-4 bg-purple-500 rounded"></div>
-                    <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">Budget Limit</span>
-                  </div>
-                  <div className="flex items-center gap-1 sm:gap-2">
-                    <div className="w-3 h-3 sm:w-4 sm:h-4 bg-pink-500 rounded"></div>
-                    <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">Actual Spending</span>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
-          {/* IMPORT/EXPORT SECTION */}
-          {hasData && (
-            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 mb-4 sm:mb-6">
-              <div className="flex flex-col md:flex-row justify-between items-center mb-4 sm:mb-6 gap-3 sm:gap-4">
+          {/* ROW 3: Spending Trends and Expense by Category */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
+            {/* Spending Trend Chart - SINGLE CURVE WITHOUT DOTS */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
+              <div className="flex justify-between items-center mb-4 sm:mb-6">
                 <div>
-                  <div className="text-base sm:text-lg font-semibold">Data Management</div>
-                  <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Import or export your transaction data</div>
-                </div>
-                <div className="flex flex-wrap gap-2 sm:gap-3">
-                  <button 
-                    onClick={() => document.getElementById('csv-import-input').click()}
-                    className="bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
-                    disabled={importLoading}
-                  >
-                    {importLoading ? (
-                      <>
-                        <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
-                        Importing...
-                      </>
-                    ) : (
-                      <>
-                        <Upload size={14} className="sm:w-4 sm:h-4 md:w-5 md:h-5" />
-                        Import CSV
-                      </>
-                    )}
-                  </button>
-                  
-                  <button 
-                    onClick={handleExportCSV}
-                    className="bg-green-600 hover:bg-green-700 text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
-                  >
-                    <Download size={14} className="sm:w-4 sm:h-4 md:w-5 md:h-5" />
-                    Export CSV
-                  </button>
+                  <div className="text-base sm:text-lg font-semibold">
+                    Spending Trend
+                  </div>
                 </div>
               </div>
-              
-              <div className="mt-3 sm:mt-4 pt-3 sm:pt-4 border-t border-gray-200 dark:border-gray-700">
-                <p className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm mb-1 sm:mb-2">Need a template for importing?</p>
-                <button 
-                  onClick={handleDownloadTemplate}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
-                >
-                  <FileText size={14} className="sm:w-4 sm:h-4 md:w-5 md:h-5" />
-                  Download CSV Template
-                </button>
+              <div className="h-64 sm:h-72">
+                {userTransactions.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
+                    <div className="text-center">
+                      <TrendingUpIcon size={32} className="sm:w-12 sm:h-12 mb-2 sm:mb-4 text-gray-300 dark:text-gray-600" />
+                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No spending data yet</div>
+                      <div className="text-xs sm:text-sm">Add expense transactions to see spending trends</div>
+                    </div>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={dailySpendingData}>
+                      <defs>
+                        <linearGradient id="colorSpending" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8}/>
+                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#374151" : "#e5e7eb"} />
+                      <XAxis 
+                        dataKey="displayDate" 
+                        stroke={isDark ? "#9CA3AF" : "#6b7280"}
+                        tick={{ fontSize: isMobile ? 10 : 12 }}
+                        interval="preserveEnd"
+                      />
+                      <YAxis 
+                        stroke={isDark ? "#9CA3AF" : "#6b7280"}
+                        tickFormatter={(value) => formatCurrency(value)}
+                        tick={{ fontSize: isMobile ? 10 : 12 }}
+                      />
+                      <Tooltip content={<CustomSpendingTooltip />} />
+                      <Area 
+                        type="monotone" 
+                        dataKey="spending" 
+                        stroke="#3b82f6" 
+                        strokeWidth={2}
+                        fill="url(#colorSpending)"
+                        fillOpacity={1}
+                        name="Spending"
+                        // Removed dots completely
+                        dot={false}
+                        activeDot={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            {/* Expense by Category - THINNER DONUT WITH WIDE SPACE BETWEEN CATEGORIES */}
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
+              <div className="flex justify-between items-center mb-4 sm:mb-6">
+                <div className="text-base sm:text-lg font-semibold">
+                  Expense by Category
+                </div>
+              </div>
+              <div className="h-64 sm:h-72">
+                {categoryData.length > 0 ? (
+                  <>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={categoryData}
+                          cx="50%"
+                          cy="45%"
+                          labelLine={false}
+                          outerRadius={isMobile ? 70 : 80}  // Made thinner
+                          innerRadius={isMobile ? 45 : 55}  // Made thicker inner radius for thinner donut
+                          fill="#8884d8"
+                          dataKey="value"
+                          stroke="#ffffff"
+                          strokeWidth={1}
+                          paddingAngle={3}  // Added space between categories
+                        >
+                          {categoryData.map((entry, index) => (
+                            <Cell 
+                              key={`cell-${index}`} 
+                              fill={categoryColors[entry.name] || pieColors[index % pieColors.length]}
+                              stroke="#ffffff"
+                              strokeWidth={1}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip content={<CustomPieTooltip />} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    {/* COLORED BOXES WITH CATEGORY NAMES */}
+                    <div className="flex flex-wrap justify-center gap-4 mt-4">
+                      {categoryData.map((entry, index) => (
+                        <div key={entry.name} className="flex items-center gap-2">
+                          <div 
+                            className="w-3 h-3 rounded-sm"
+                            style={{ backgroundColor: categoryColors[entry.name] || pieColors[index % pieColors.length] }}
+                          ></div>
+                          <span className="text-xs text-gray-700 dark:text-gray-300">
+                            {entry.name}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
+                    <div className="text-center">
+                      <PieChartIcon size={32} className="sm:w-12 sm:h-12 mb-2 sm:mb-4 text-gray-300 dark:text-gray-600" />
+                      <div className="text-base sm:text-lg mb-1 sm:mb-2">No expense data yet</div>
+                      <div className="text-xs sm:text-sm">Add expense transactions to see breakdown</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* ROW 4: Import/Export Buttons - ONLY SHOW WHEN THERE ARE TRANSACTIONS */}
+          {userTransactions.length > 0 && (
+            <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6 mb-6 sm:mb-8">
+              <div className="flex flex-col md:flex-row justify-between items-center gap-3 sm:gap-4">
+                <div className="w-full md:w-auto">
+                  <div className="flex flex-wrap gap-2 sm:gap-3">
+                    <button 
+                      onClick={() => document.getElementById('csv-import-input').click()}
+                      className={`${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'} px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg flex items-center gap-2 transition-colors text-sm sm:text-base`}
+                      disabled={importLoading}
+                    >
+                      {importLoading ? (
+                        <>
+                          <div className="w-3 h-3 sm:w-4 sm:h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                          Importing...
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={16} className="sm:w-5 sm:h-5" />
+                          Import CSV
+                        </>
+                      )}
+                    </button>
+                    
+                    <button 
+                      onClick={handleExportCSV}
+                      className={`${isDark ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'} px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg flex items-center gap-2 transition-colors text-sm sm:text-base`}
+                    >
+                      <Download size={16} className="sm:w-5 sm:h-5" />
+                      Export CSV
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Expense Tracker Table */}
+          {/* ROW 5: Recent Transactions (without heading) */}
           <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 sm:p-6">
-            <div className="flex flex-col md:flex-row justify-between items-center mb-4 sm:mb-6 gap-3 sm:gap-4">
-              <div className="text-base sm:text-lg font-semibold">Recent Transactions</div>
-            </div>
-
             {/* Search Bar */}
             <div className="bg-gray-100 dark:bg-gray-700/50 rounded-lg px-3 sm:px-4 py-2 sm:py-3 mb-4 sm:mb-6 flex items-center gap-2 sm:gap-3">
               <Search size={16} className="sm:w-5 sm:h-5 text-gray-500 dark:text-gray-400" />
@@ -1504,6 +1370,22 @@ const Dashboard = () => {
             {/* Filter and Sort Controls */}
             <div className="flex flex-col md:flex-row justify-between items-center mb-4 sm:mb-6 gap-3 sm:gap-4">
               <div className="flex flex-wrap gap-2 sm:gap-3 w-full md:w-auto">
+                <div className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 font-medium">Sort by:</div>
+                
+                {/* Category Filter - FIXED */}
+                <div className="relative">
+                  <select 
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg appearance-none pr-6 sm:pr-8 transition-colors cursor-pointer text-xs sm:text-sm"
+                  >
+                    <option value="All Categories">All Categories</option>
+                    {categories.map(category => (
+                      <option key={category} value={category}>{category}</option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Type Filter */}
                 <div className="relative">
                   <select 
@@ -1515,7 +1397,6 @@ const Dashboard = () => {
                     <option value="Income">Income</option>
                     <option value="Expense">Expense</option>
                   </select>
-                  <ArrowUpDown size={12} className="sm:w-4 sm:h-4 absolute right-1.5 sm:right-2 top-1/2 transform -translate-y-1/2 text-gray-500 dark:text-gray-400 pointer-events-none" />
                 </div>
 
                 {/* Sort by Date Button */}
@@ -1523,8 +1404,7 @@ const Dashboard = () => {
                   onClick={handleSortByDate}
                   className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
                 >
-                  <Calendar size={12} className="sm:w-4 sm:h-4" />
-                  Sort by Date
+                  Date
                   {sortBy === 'date' && (
                     <span className="text-xs">
                       {sortOrder === 'desc' ? '↓' : '↑'}
@@ -1537,8 +1417,7 @@ const Dashboard = () => {
                   onClick={handleSortByAmount}
                   className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-white px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-2 transition-colors text-xs sm:text-sm"
                 >
-                  <DollarSign size={12} className="sm:w-4 sm:h-4" />
-                  Sort by Amount
+                  Amount
                   {sortBy === 'amount' && (
                     <span className="text-xs">
                       {sortOrder === 'desc' ? '↓' : '↑'}
@@ -1552,17 +1431,31 @@ const Dashboard = () => {
               <table className="w-full min-w-[600px] text-sm">
                 <thead>
                   <tr className="bg-gray-100 dark:bg-gray-700">
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Date</th>
+                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Name</th>
                     <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Category</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Description</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 text-right">Amount</th>
-                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 text-right">Action</th>
+                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Type</th>
+                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Date</th>
+                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Amount</th>
+                    <th className="py-2 sm:py-3 px-2 sm:px-4 text-left text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredTransactions.length > 0 ? (
                     filteredTransactions.map(transaction => (
                       <tr key={transaction.id} className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-750 transition-colors">
+                        <td className="py-3 sm:py-4 px-2 sm:px-4 text-xs sm:text-sm text-gray-600 dark:text-gray-300 truncate max-w-[120px] sm:max-w-none" title={transaction.description}>
+                          {transaction.description}
+                        </td>
+                        <td className="py-3 sm:py-4 px-2 sm:px-4">
+                          <span className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded text-xs ${transaction.type === 'income' ? 'bg-green-500/20 text-green-600 dark:text-green-400' : 'bg-red-500/20 text-red-600 dark:text-red-400'}`}>
+                            {transaction.category}
+                          </span>
+                        </td>
+                        <td className="py-3 sm:py-4 px-2 sm:px-4">
+                          <span className={`text-xs sm:text-sm ${transaction.type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                            {transaction.type === 'income' ? 'Income' : 'Expense'}
+                          </span>
+                        </td>
                         <td className="py-3 sm:py-4 px-2 sm:px-4 text-xs sm:text-sm text-gray-600 dark:text-gray-300">
                           {new Date(transaction.date).toLocaleDateString('en-US', {
                             month: 'short',
@@ -1570,19 +1463,11 @@ const Dashboard = () => {
                             year: 'numeric'
                           })}
                         </td>
-                        <td className="py-3 sm:py-4 px-2 sm:px-4">
-                          <span className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded text-xs ${transaction.type === 'income' ? 'bg-green-500/20 text-green-600 dark:text-green-400' : 'bg-red-500/20 text-red-600 dark:text-red-400'}`}>
-                            {transaction.category}
-                          </span>
-                        </td>
-                        <td className="py-3 sm:py-4 px-2 sm:px-4 text-xs sm:text-sm text-gray-600 dark:text-gray-300 truncate max-w-[120px] sm:max-w-none" title={transaction.description}>
-                          {transaction.description}
-                        </td>
-                        <td className={`py-3 sm:py-4 px-2 sm:px-4 text-right font-medium text-xs sm:text-sm ${transaction.type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                        <td className={`py-3 sm:py-4 px-2 sm:px-4 font-medium text-xs sm:text-sm ${transaction.type === 'income' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                           {transaction.type === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}
                         </td>
                         <td className="py-3 sm:py-4 px-2 sm:px-4">
-                          <div className="flex justify-end gap-1 sm:gap-2">
+                          <div className="flex gap-1 sm:gap-2">
                             <button 
                               onClick={() => handleEditTransaction(transaction)}
                               className="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8 flex items-center justify-center text-blue-600 dark:text-blue-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors"
@@ -1601,11 +1486,11 @@ const Dashboard = () => {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan="5" className="py-6 sm:py-8 text-center text-gray-500 dark:text-gray-400">
+                      <td colSpan="6" className="py-6 sm:py-8 text-center text-gray-500 dark:text-gray-400">
                         {userTransactions.length === 0 ? (
                           <div>
                             <div className="text-base sm:text-lg mb-1 sm:mb-2">No transactions yet</div>
-                            <div className="text-xs sm:text-sm">Click "Add Income" or "Add Expense" to get started</div>
+                            <div className="text-xs sm:text-sm">{hasBudgets ? 'Click "Add Income" or "Add Expense" to get started' : 'Set budgets first, then add transactions'}</div>
                           </div>
                         ) : (
                           <div className="text-base sm:text-lg">No transactions match your search or filters</div>
@@ -1644,7 +1529,7 @@ const Dashboard = () => {
                 <select
                   value={budgetCategory}
                   onChange={(e) => setBudgetCategory(e.target.value)}
-                  className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm sm:text-base"
+                  className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm sm:text-base border border-gray-300 dark:border-gray-600"
                 >
                   <option value="">Select a category</option>
                   {categories.map(category => (
@@ -1659,7 +1544,7 @@ const Dashboard = () => {
                   type="number"
                   value={budgetLimit}
                   onChange={(e) => setBudgetLimit(e.target.value)}
-                  className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm sm:text-base"
+                  className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm sm:text-base border border-gray-300 dark:border-gray-600"
                   min="0"
                   step="100"
                   placeholder="Enter monthly budget limit"
@@ -1667,7 +1552,7 @@ const Dashboard = () => {
               </div>
 
               {budgetCategory && (
-                <div className="bg-gray-50 dark:bg-gray-900 p-2 sm:p-3 rounded-lg">
+                <div className="bg-gray-50 dark:bg-gray-900 p-2 sm:p-3 rounded-lg border border-gray-200 dark:border-gray-700">
                   <div className="text-gray-500 dark:text-gray-400 text-xs sm:text-sm">Current Spending for {budgetCategory}:</div>
                   <div className="text-base sm:text-lg font-semibold text-pink-600 dark:text-pink-400">
                     {formatCurrency(categoryExpenses[budgetCategory] || 0)}
@@ -1683,7 +1568,7 @@ const Dashboard = () => {
                     setBudgetCategory('');
                     setBudgetLimit('');
                   }}
-                  className="flex-1 py-2 sm:py-3 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg font-semibold text-gray-900 dark:text-white transition-colors text-sm sm:text-base"
+                  className="flex-1 py-2 sm:py-3 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg font-semibold text-gray-900 dark:text-white transition-colors text-sm sm:text-base border border-gray-300 dark:border-gray-600"
                 >
                   Cancel
                 </button>
@@ -1691,7 +1576,7 @@ const Dashboard = () => {
                   type="button"
                   onClick={handleSetBudget}
                   disabled={!budgetCategory || !budgetLimit || isNaN(budgetLimit) || parseFloat(budgetLimit) <= 0}
-                  className="flex-1 py-2 sm:py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm sm:text-base"
+                  className="flex-1 py-2 sm:py-3 bg-gray-800 dark:bg-gray-700 hover:bg-gray-900 dark:hover:bg-gray-600 rounded-lg font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm sm:text-base border border-gray-700"
                 >
                   Set Budget
                 </button>
