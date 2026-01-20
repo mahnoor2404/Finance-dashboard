@@ -11,12 +11,10 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
   const { user } = useAuth();
   const allBudgets = useSelector((state) => state.finance.budgets);
   
-  // Get budgets for current user
   const userBudgets = React.useMemo(() => {
     return allBudgets.filter(b => b.userId === userId);
   }, [allBudgets, userId]);
   
-  // Get categories that have budgets set
   const budgetCategories = React.useMemo(() => {
     return userBudgets.filter(b => b.limit > 0).map(b => b.category);
   }, [userBudgets]);
@@ -26,14 +24,13 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
     amount: '',
     date: new Date().toISOString().split('T')[0],
     type: 'expense',
-    category: categories?.[0] || '', // Always show first category
+    category: categories?.[0] || '',
   };
   
   const [formData, setFormData] = useState(defaultFormData);
 
   useEffect(() => {
     if (transaction && transaction.id) {
-      // Editing existing transaction
       setFormData({
         description: transaction.description || '',
         amount: transaction.amount?.toString() || '',
@@ -42,14 +39,12 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
         category: transaction.category || categories?.[0] || '',
       });
     } else if (transaction?.type) {
-      // New transaction with specific type
       setFormData({
         ...defaultFormData,
         type: transaction.type,
         category: transaction.category || categories?.[0] || '',
       });
     } else {
-      // New transaction (default to expense)
       setFormData({
         ...defaultFormData,
         category: categories?.[0] || '',
@@ -70,7 +65,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
       return;
     }
     
-    // Validation
     if (!formData.description.trim()) {
       toast.error('Please enter description', {
         position: "top-right",
@@ -87,7 +81,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
       return;
     }
 
-    // For expense transactions, validate category
     if (formData.type === 'expense') {
       if (!formData.category) {
         toast.error('Please select a category for the expense', {
@@ -97,7 +90,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
         return;
       }
       
-      // Check if selected category has a budget
       const hasBudgetForCategory = userBudgets.some(
         budget => budget.category === formData.category && budget.limit > 0
       );
@@ -138,7 +130,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
         });
       }
       
-      // Reset form and close
       setFormData(defaultFormData);
       dispatch(setShowTransactionForm(false));
       dispatch(setEditingTransaction(null));
@@ -183,10 +174,9 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Description field - For income, it's a text input */}
           <div>
             <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
-              {formData.type === 'income' ? 'Income Source *' : 'Description *'}
+              {formData.type === 'income' ? 'Income Source *' : 'Name *'}
             </label>
             <input
               type="text"
@@ -199,7 +189,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
             />
           </div>
 
-          {/* Amount field */}
           <div>
             <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Amount (PKR) *</label>
             <input
@@ -215,7 +204,6 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
             />
           </div>
 
-          {/* Category field - Only for expenses */}
           {formData.type === 'expense' && (
             <div>
               <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Category *</label>
@@ -240,10 +228,8 @@ const TransactionForm = ({ transaction, categories, isDark = true, userId }) => 
             </div>
           )}
 
-          {/* Type field - hidden (determined by which button was clicked) */}
           <input type="hidden" name="type" value={formData.type} />
 
-          {/* Date field */}
           <div>
             <label className={`block text-sm mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Date *</label>
             <input
